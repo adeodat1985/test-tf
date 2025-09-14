@@ -1,0 +1,94 @@
+trigger:
+  branches:
+    include:
+      - main
+      - feature/*
+
+pr:
+  branches:
+    include:
+      - main
+
+stages:
+- stage: TerraformPlan
+  displayName: 'Terraform Plan'
+  jobs:
+  - job: plan
+    pool: vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: self
+    - task: TerraformInstaller@1
+      inputs:
+        terraformVersion: '1.5.0'
+    - task: AzureCLI@2
+      inputs:
+        azureSubscription: 'My-Azure-Service-Connection'   
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          cd terraform/envs/$(environment)
+          terraform init -backend-config="key=$(environment).terraform.tfstate"
+          terraform plan -var-file=terraform.tfvars -out=tfplan
+      env:
+        ARM_CLIENT_ID: $(servicePrincipalId)
+        ARM_CLIENT_SECRET: $(servicePrincipalKey)
+        ARM_TENANT_ID: $(tenantId)
+        ARM_SUBSCRIPTION_ID: $(subscriptionId)
+
+- stage: TerraformApply
+  displayName: 'Terraform Apply'
+  dependsOn: TerraformPlan
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main')) 
+  jobs:
+  - deployment: apply
+    pool: vmImage: 'ubuntu-latest'
+    environment: '$(environment)'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - task: AzureCLI@2
+            inputs:
+              azureSubscription: 'My-Azure-Service-Connection'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                cd terraform/envs/$(environment)
+                terraform init -backend-config="key=$(environment).terraform.tfstate"
+                terraform apply -auto-approve
+            env:
+              ARM_CLIENT_ID: $(servicePrincipalId)
+              ARM_CLIENT_SECRET: $(servicePrincipalKey)
+              ARM_TENANT_ID: $(tenantId)
+              ARM_SUBSCRIPTION_ID: $(subscriptionId)
+
+- stage: BuildAndDeployApp
+  displayName: 'Build and Deploy App'
+  dependsOn: TerraformApply
+  jobs:
+  - job: build
+    pool: vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: self
+    - script: |
+        cd app
+        npm ci
+        npm run build
+        zip -r ../artifact.zip .
+      displayName: 'Build and zip app'
+    - publish: artifact.zip
+      artifact: drop
+
+  - job: deploy
+    pool: vmImage: 'ubuntu-latest'
+    dependsOn: build
+    steps:
+    - download: current
+      artifact: drop
+    - task: AzureWebApp@1
+      inputs:
+        azureSubscription: 'My-Azure-Service-Connection'
+        appType: 'webAppLinux'      
+        appName: '$(webAppName)' 
+        package: 'artifact.zip'
