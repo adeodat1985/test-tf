@@ -22,7 +22,7 @@ stages:
         terraformVersion: '1.5.0'
     - task: AzureCLI@2
       inputs:
-        azureSubscription: 'My-Azure-Service-Connection'   
+        azureSubscription: 'Azure-Service-Connection'   
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
@@ -50,7 +50,7 @@ stages:
           - checkout: self
           - task: AzureCLI@2
             inputs:
-              azureSubscription: 'My-Azure-Service-Connection'
+              azureSubscription: 'Azure-Service-Connection'
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -88,7 +88,8 @@ stages:
       artifact: drop
     - task: AzureWebApp@1
       inputs:
-        azureSubscription: 'My-Azure-Service-Connection'
+        azureSubscription: 'Azure-Service-Connection'
         appType: 'webAppLinux'      
         appName: '$(webAppName)' 
         package: 'artifact.zip'
+
